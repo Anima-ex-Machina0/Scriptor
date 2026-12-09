@@ -1,0 +1,9 @@
+.android-build/
+.desktop-build/
+.offline-build/
+.backups/
+dist/
+__pycache__/
+*.pyc
+*.mp4
+*.lnk

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="scriptor-system-languages" content="">
+<title>Scriptor</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/style.css">
+<script src="/locale-packs.js" defer></script>
+<script src="/i18n.js" defer></script>
+<script src="/notebook.js" defer></script>
+<script src="/vendor/bidi-js/bidi.min.js" defer></script>
+<script src="/profiles.js" defer></script>
+<script src="/app.js" defer></script>
+<script src="/printing.js" defer></script>
+<script src="/photo-worker.js" defer></script>
+<script src="/photo.js" defer></script>
+<style id="print-size"></style>
+</head>
+<body>
+<header class="top"><a href="/" class="brand">Scriptor</a><div class="top-actions"><select id="ui-language" aria-label="Язык интерфейса"></select><button id="about" type="button" aria-haspopup="dialog">О программе</button><button id="print" class="primary">Печать / PDF</button></div></header>
+<dialog id="about-dialog" aria-labelledby="about-title" aria-describedby="about-description">
+<h2 id="about-title">О программе</h2>
+<p id="about-description">Scriptor превращает набранный текст в рукописные страницы. Загружайте образцы почерка, настраивайте тетрадные листы, готовьте их к печати и добавляйте текст на фотографии.</p>
+<dl><dt>Разработчик</dt><dd><bdi>Anima ex Machina</bdi></dd></dl>
+<form method="dialog" class="actions">
+<a id="about-support" href="https://boosty.to/cybergamepire" target="_blank" rel="noopener noreferrer">Поддержать на Boosty</a>
+<button type="submit" autofocus>Закрыть</button>
+</form>
+</dialog>
+<nav class="tabs" role="tablist" aria-label="Разделы Scriptor">
+<button id="editor-tab" role="tab" aria-selected="true" aria-controls="editor-panel">Редактор</button>
+<button id="sample-tab" role="tab" aria-selected="false" aria-controls="sample-panel" tabindex="-1">Образец почерка</button>
+<button id="photo-tab" role="tab" aria-selected="false" aria-controls="photo-panel" tabindex="-1">Фотографии</button>
+</nav>
+<main>
+<div id="editor-panel" class="panel" role="tabpanel" aria-labelledby="editor-tab">
+<aside>
+<section>
+<h1>Рукописный лист</h1>
+</section>
+<section>
+<h2>Оформление и печать</h2>
+<div class="fields">
+<label class="field">Формат<select id="size"><option>A5</option><option>A4</option></select></label>
+<label class="field">Разлиновка<select id="grid"><option value="square">Клетка 5 мм</option><option value="line">Линейка</option><option value="none">Без линий</option></select></label>
+<label class="field">Размер букв, мм<input id="letters" type="number" min="2" max="12" step=".5" value="4"></label>
+<label class="field">Шаг строк, мм<input id="pitch" type="number" min="4" max="24" step="1" value="10"></label>
+<label class="field">Наклон, °<input id="slant" type="number" min="-25" max="25" step="1" value="0"></label>
+<label class="field">Цвет чернил<input id="ink" type="color" value="#243876"></label>
+</div>
+<label class="join-option"><input id="snap-grid" type="checkbox" checked> Привязывать текст к разлиновке</label>
+<p id="pitch-status" class="status"></p>
+<label class="join-option"><input id="join-letters" type="checkbox" checked> Соединять буквы внутри слов</label>
+<div class="variation field">
+<div><label for="ink-variation">Вариативность почерка</label><output id="ink-variation-value" for="ink-variation" aria-hidden="true">50%</output></div>
+<input id="ink-variation" type="range" min="0" max="100" step="5" value="50">
+</div>
+<label class="join-option"><input id="hyphenate" type="checkbox" checked> Переносить слова по слогам</label>
+<p id="hyphenation-status" class="status" role="status"></p>
+</section>
+<section>
+<h2>Поля страницы</h2>
+<label class="join-option spread-option"><input id="spread" type="checkbox" checked> Тетрадный разворот</label>
+<div class="fields">
+<label class="field"><span id="margin-left-label">Внутреннее, мм</span><input id="margin-left" type="number" min="0" max="55" step=".5" value="15"></label>
+<label class="field"><span id="margin-right-label">Внешнее, мм</span><input id="margin-right" type="number" min="0" max="55" step=".5" value="22"></label>
+<label class="field">Сверху, мм<input id="margin-top" type="number" min="0" max="65" step=".5" value="15"></label>
+<label class="field">Снизу, мм<input id="margin-bottom" type="number" min="0" max="65" step=".5" value="14"></label>
+</div>
+<details>
+<summary>Калибровка печати</summary>
+<div class="fields">
+<label class="field">Сдвиг вправо, мм<input id="offset-x" type="number" min="-10" max="10" step=".5" value="0"></label>
+<label class="field">Сдвиг вниз, мм<input id="offset-y" type="number" min="-10" max="10" step=".5" value="0"></label>
+</div>
+</details>
+</section>
+<section>
+<h2>Ваш почерк</h2>
+<p id="editor-sample-status"></p>
+<button id="open-sample">Открыть образец почерка</button>
+<details>
+<summary>Перенос черновика и почерка</summary>
+<div class="actions">
+<button id="backup-save">Скачать копию</button>
+<label class="file">Восстановить из копии<input id="backup-open" type="file" accept=".json,application/json"></label>
+</div>
+<p class="status" id="backup-status" role="status"></p>
+</details>
+</section>
+</aside>
+<section class="desk" aria-label="Редактор документа">
+<div class="desk-title"><h2>Документ</h2><div class="desk-meta"><span id="page-count"></span><div class="zoom-controls" role="group" aria-label="Масштаб"><button id="editor-zoom-out" type="button" aria-label="Уменьшить масштаб" title="Уменьшить масштаб">−</button><button id="editor-zoom-reset" type="button" aria-label="Сбросить масштаб" title="Сбросить масштаб">100%</button><button id="editor-zoom-in" type="button" aria-label="Увеличить масштаб" title="Увеличить масштаб">+</button></div></div></div>
+<p id="editor-help" class="editor-help">Щёлкните по листу, чтобы писать или вставить таблицу через Ctrl+V.</p>
+<div id="pages-stage" class="zoom-stage"><div id="pages" aria-hidden="true"></div></div>
+<textarea id="text" aria-label="Текст документа" aria-describedby="editor-help" autocapitalize="off"></textarea>
+</section>
+<dialog id="print-dialog" aria-labelledby="print-title">
+<form id="print-form">
+<h2 id="print-title">Параметры печати</h2>
+<div class="fields">
+<label class="field">Формат бумаги<select id="print-paper"><option>A4</option><option>A5</option></select></label>
+<label class="field">Ориентация<select id="print-orientation"><option value="portrait">Книжная</option><option value="landscape">Альбомная</option></select></label>
+<label class="field">Страниц на стороне<select id="print-pages-per-side"><option>1</option><option>2</option></select></label>
+<label class="field">Метки для отверстий<select id="print-hole-mode"><option value="none">Без меток</option><option value="fold">По обе стороны сгиба</option></select></label>
+</div>
+<div id="print-hole-fields" class="fields print-fields" hidden>
+<label class="field">Отверстий на странице<select id="print-hole-count"><option>2</option><option>4</option></select></label>
+<label class="field">Отступ от края, мм<input id="print-hole-inset" type="number" min="6" max="20" value="12"></label>
+<label class="field">Между метками, мм<input id="print-hole-spacing" type="number" min="20" max="130" value="80"></label>
+</div>
+<label class="join-option"><input id="print-duplex" type="checkbox"> Двусторонняя печать</label>
+<div id="print-duplex-fields" class="print-fields" hidden>
+<label class="field">Стороны листов<select id="print-faces"><option value="both">Обе стороны</option><option value="front">Только лицевые</option><option value="back">Только оборотные</option></select></label>
+<label id="print-reverse-field" class="join-option" hidden><input id="print-reverse" type="checkbox"> Обороты в обратном порядке</label>
+<p class="status" id="print-duplex-hint" role="status"></p>
+</div>
+<div class="actions print-actions">
+<button id="print-cancel" type="button">Отмена</button>
+<button type="submit" class="primary">Печать / PDF</button>
+</div>
+</form>
+</dialog>
+</div>
+<div id="sample-panel" class="panel" role="tabpanel" aria-labelledby="sample-tab" hidden>
+<aside>
+<section>
+<h1>Образец почерка</h1>
+<label class="field">Выбранный образец<select id="sample-profile" disabled></select></label>
+<label class="join-option" id="profile-active-field"><input id="profile-active" type="checkbox" disabled> Использовать в документе</label>
+<button id="clear" class="delete-profile" type="button" disabled>Удалить образец</button>
+<p id="profile-summary" class="status" role="status"></p>
+<p id="profile-action-status" class="status" role="status"></p>
+<dialog id="profile-delete-dialog" aria-labelledby="profile-delete-title">
+<form id="profile-delete-form">
+<h2 id="profile-delete-title"></h2>
+<p id="profile-delete-error" class="status" role="alert"></p>
+<div class="actions">
+<button id="profile-delete-cancel" type="button" autofocus>Отмена</button>
+<button id="profile-delete-confirm" class="delete-profile" type="submit">Удалить образец</button>
+</div>
+</form>
+</dialog>
+<details>
+<summary>Добавить образец</summary>
+<form id="profile-form">
+<div class="fields">
+<label class="field">Язык шаблона<select id="profile-language"></select></label>
+<label class="field">Название<input id="profile-name" maxlength="64" placeholder="Например, мой почерк"></label>
+</div>
+<label class="field profile-units">Знаки из текста
+<textarea id="profile-units" rows="2" placeholder="По желанию вставьте текст для своего набора знаков"></textarea>
+</label>
+<button id="profile-use-document" type="button">Взять знаки из документа</button>
+<button id="profile-add" class="profile-add" type="submit" disabled>Создать образец</button>
+</form>
+</details>
+</section>
+<section>
+<h2>Как заполнить лист</h2>
+<ol class="sample-steps">
+<li><strong>Разложите знаки по образцу.</strong> <span id="sample-dimensions"></span> Можно отвести по 2 × 2 тетрадные клетки на знак. Дополнительные рамки и подписи не нужны.</li>
+<li><strong>Заполните лист тёмной ручкой.</strong> Оставляйте зазор между знаками. На печатном шаблоне пишите под подписями, ориентируясь на короткие отметки.</li>
+<li><strong>Снимите лист сверху.</strong> Фото тетради можно загрузить целиком. Для печатного шаблона обрежьте фото по внешней рамке таблицы.</li>
+</ol>
+<button id="template">Печать пустого шаблона</button>
+<label class="field profile-sheet" id="sample-sheet-field" hidden>Лист шаблона<select id="sample-sheet"></select></label>
+</section>
+<section>
+<h2>Фото заполненного листа</h2>
+<label class="field sample-source">Тип образца
+<select id="sample-source">
+<option value="notebook">Фото тетрадного листа</option>
+<option value="template">Печатный шаблон (обрезанный)</option>
+</select>
+</label>
+<label class="file primary">Загрузить фото<input id="sample" type="file" accept="image/*" disabled></label>
+<p id="sample-status" class="status" role="status"></p>
+</section>
+</aside>
+<section class="desk sample-desk" aria-labelledby="sheet-title">
+<div class="desk-title">
+<h2 id="sheet-title">Как заполнить лист</h2>
+<label class="field">Показать
+<select id="sample-view">
+<option value="example">Пример заполнения</option>
+<option value="blank">Пустой шаблон</option>
+<option value="saved" hidden disabled>Извлечённые знаки</option>
+</select>
+</label>
+</div>
+<p class="sample-hint" id="sample-hint">Серые знаки задают порядок клеток. Синие показывают, где писать от руки.</p>
+<div id="sample-preview"></div>
+</section>
+</div>
+<div id="photo-panel" class="panel" role="tabpanel" aria-labelledby="photo-tab" hidden>
+<aside>
+<section>
+<h1>Фотографии тетради</h1>
+<p>Снимки чередуются в порядке списка.</p>
+<div class="actions">
+<label class="file primary">Добавить снимки<input id="notebook-photo" type="file" accept="image/*" multiple></label>
+<label class="file">Добавить фон<input id="background-photo" type="file" accept="image/*"></label>
+<button id="clear-background" hidden>Убрать фон</button>
+</div>
+<p id="photo-load-status" class="status" role="status"></p>
+</section>
+<section id="photo-sources" hidden>
+<label class="field">Снимок для разметки<select id="photo-source"></select></label>
+<div class="actions photo-source-actions">
+<button id="photo-source-up" aria-label="Переместить выше" title="Переместить выше">↑</button>
+<button id="photo-source-down" aria-label="Переместить ниже" title="Переместить ниже">↓</button>
+<button id="photo-source-remove">Удалить</button>
+<button id="photo-remap" hidden>Поправить разметку</button>
+</div>
+<label class="field">Страницы на фотографии<select id="photo-mode">
+<option value="both">Обе страницы</option><option value="left">Только левая</option><option value="right">Только правая</option>
+</select></label>
+<p id="photo-source-status" class="status" role="status"></p>
+</section>
+<section id="photo-adjustment" hidden>
+<h2>Положение и чернила</h2>
+<div class="fields">
+<label class="field">Насыщенность, %<input id="photo-ink" type="number" min="15" max="100" value="88"></label>
+<label id="photo-side-field" class="field">Начать со страницы<select id="photo-side"><option value="left">Слева</option><option value="right">Справа</option></select></label>
+</div>
+<label class="join-option"><input id="photo-align" type="checkbox" checked> Привязать к клеткам и полям на фото</label>
+<p id="photo-ruling-status" class="status" role="status"></p>
+<details>
+<summary>Совместить текст с линиями тетради</summary>
+<div class="fields">
+<label class="field">Сдвиг текста вправо, %<input id="photo-text-x" type="number" min="-20" max="20" step=".5" value="0"></label>
+<label class="field">Сдвиг текста вниз, %<input id="photo-text-y" type="number" min="-20" max="20" step=".5" value="0"></label>
+<label class="field">Масштаб по высоте, %<input id="photo-text-height" type="number" min="60" max="140" step="1" value="100"></label>
+</div>
+</details>
+<fieldset id="background-adjustment" class="photo-fieldset" hidden>
+<legend>Разворот на фоне</legend>
+<div class="fields">
+<label class="field">Масштаб, %<input id="photo-scale" type="number" min="20" max="100" value="84"></label>
+<label class="field">Смещение по горизонтали, %<input id="photo-x" type="number" min="-50" max="50" value="0"></label>
+<label class="field">Смещение по вертикали, %<input id="photo-y" type="number" min="-50" max="50" value="0"></label>
+</div>
+</fieldset>
+</section>
+<section id="photo-downloads" hidden>
+<h2>Готовые фотографии</h2>
+<p id="photo-total"></p>
+<div class="actions">
+<button id="save-photo">Скачать текущую</button>
+<button id="save-photos" class="primary">Скачать все (ZIP)</button>
+</div>
+<p id="photo-export-status" class="status" role="status"></p>
+</section>
+</aside>
+<section class="desk photo-desk" aria-label="Разметка и предпросмотр фотографии">
+<div id="photo-empty" class="photo-placeholder">Загрузите фото пустого разворота для разметки страниц.</div>
+<div id="photo-marking" hidden>
+<div class="desk-title"><h2><bdi id="photo-mark-name"></bdi></h2><div class="zoom-controls" role="group" aria-label="Масштаб"><button id="photo-mark-zoom-out" type="button" aria-label="Уменьшить масштаб" title="Уменьшить масштаб">−</button><button id="photo-mark-zoom-reset" type="button" aria-label="Сбросить масштаб" title="Сбросить масштаб">100%</button><button id="photo-mark-zoom-in" type="button" aria-label="Увеличить масштаб" title="Увеличить масштаб">+</button></div></div>
+<p id="photo-point-status" class="sample-hint" role="status"></p>
+<div class="zoom-stage photo-stage"><canvas id="photo-marker" aria-label="Разметка и предпросмотр фотографии"></canvas></div>
+<div class="actions photo-actions">
+<button id="photo-undo" disabled>Убрать последнюю точку</button>
+<button id="photo-reset" disabled>Сбросить разметку</button>
+<button id="photo-finish-mapping" hidden>К предпросмотру</button>
+</div>
+</div>
+<div id="photo-preview" hidden>
+<div class="desk-title">
+<h2><bdi id="photo-preview-name"></bdi> <span id="photo-number"></span></h2>
+<div class="actions">
+<div class="zoom-controls" role="group" aria-label="Масштаб"><button id="photo-zoom-out" type="button" aria-label="Уменьшить масштаб" title="Уменьшить масштаб">−</button><button id="photo-zoom-reset" type="button" aria-label="Сбросить масштаб" title="Сбросить масштаб">100%</button><button id="photo-zoom-in" type="button" aria-label="Увеличить масштаб" title="Увеличить масштаб">+</button></div>
+<button id="photo-previous" aria-label="Предыдущая фотография">←</button>
+<button id="photo-next" aria-label="Следующая фотография">→</button>
+</div>
+</div>
+<div class="zoom-stage photo-stage"><canvas id="photo-result" role="img" aria-labelledby="photo-preview-name photo-number"></canvas></div>
+</div>
+</section>
+</div>
+</main>
+<div id="calibration" aria-hidden="true"></div>
+<div id="print-output" aria-hidden="true"></div>
+</body>
+</html>
