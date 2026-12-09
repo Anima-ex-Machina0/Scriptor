@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Python unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run headless Edge JS unit tests
+        shell: pwsh
+        run: |
+          $edge = @(
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (!$edge) { throw 'Microsoft Edge not found on runner.' }
+          python -c @"
+          import http.server, subprocess, threading, functools, re, tempfile, sys
+          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory='.')
+          httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+          port = httpd.server_port
+          threading.Thread(target=httpd.serve_forever, daemon=True).start()
+          with tempfile.TemporaryDirectory() as profile:
+              try:
+                  res = subprocess.run([
+                      r'$edge', '--headless=new', '--no-sandbox', '--disable-gpu',
+                      f'--user-data-dir={profile}', '--virtual-time-budget=5000', '--dump-dom',
+                      f'http://127.0.0.1:{port}/tests/js-tests.html'
+                  ], capture_output=True, text=True, timeout=30)
+                  m = re.search(r'<p id="summary">(\d+)\s*/\s*(\d+)\s+passed</p>', res.stdout)
+                  print(res.stdout)
+                  if not m or int(m.group(1)) != int(m.group(2)) or int(m.group(2)) == 0:
+                      sys.exit(1)
+              finally:
+                  httpd.shutdown()
+          "@
+
+      - name: Build Windows desktop binaries
+        shell: pwsh
+        run: pwsh -File build-desktop.ps1
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: pwsh -File build-installer.ps1
+
+      - name: Set up Java 17 and Android SDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android API 35 and Build Tools 35.0.0
+        shell: pwsh
+        run: |
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build Android APK
+        shell: pwsh
+        run: pwsh -File build-android.ps1
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: pwsh -File build-all.ps1 -IncludeAndroid -SkipTests
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: scriptor-builds
+          path: |
+            dist/Scriptor-Setup-*.exe
+            dist/Scriptor-*-Windows-*.zip
+            dist/Scriptor-Android-*.apk
+            dist/SHA256SUMS.txt
