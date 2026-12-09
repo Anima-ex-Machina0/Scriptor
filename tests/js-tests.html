@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scriptor JS Unit Tests</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 820px; margin: 32px auto; padding: 0 16px; color: #222; }
+li { margin: 4px 0; }
+.pass { color: #1d5c32; }
+.fail { color: #a12622; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Scriptor JS Unit Tests</h1>
+<p id="summary">Running…</p>
+<ul id="results"></ul>
+<script>
+"use strict";
+
+function loadScript(src) {
+    return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error("Failed to load " + src));
+        document.head.append(script);
+    });
+}
+
+function assert(condition, message) {
+    if (!condition) throw new Error(message || "Assertion failed");
+}
+
+function assertClose(actual, expected, tolerance, message) {
+    if (Math.abs(actual - expected) > tolerance) {
+        throw new Error(`${message || "Value mismatch"}: expected ${expected}, got ${actual}`);
+    }
+}
+
+async function run() {
+    try {
+        const response = await fetch("../locale-packs.json");
+        window.expandedLocales = response.ok ? await response.json() : {};
+    } catch {
+        window.expandedLocales = {};
+    }
+
+    // Minimal DOM stub required by i18n.js bootstrap.
+    if (!document.getElementById("ui-language")) {
+        const select = document.createElement("select");
+        select.id = "ui-language";
+        select.hidden = true;
+        document.body.append(select);
+    }
+
+    for (const src of [
+        "../i18n.js",
+        "../notebook.js",
+        "../vendor/bidi-js/bidi.min.js",
+        "../profiles.js",
+        "../photo-worker.js"
+    ]) {
+        await loadScript(src);
+    }
+
+    const tests = [
+        ["notebook.js: findAxis returns null for count < 2 or empty parts", () => {
+            assert(findAxis([{x: 10}], "x", 100, 1, 1) === null, "count < 2 should return null");
+            assert(findAxis([], "x", 100, 5, 5) === null, "empty parts should return null");
+            assert(findAxis([{x: 10}], "x", 0, 5, 5) === null, "zero extent should return null");
+        }],
+        ["notebook.js: findNotebookGlyphs handles blank image safely", () => {
+            const blank = new Uint8ClampedArray(64 * 64 * 4);
+            assert(findNotebookGlyphs(blank, 64, 64, 4, 4, 16) === null, "blank image should return null");
+        }],
+        ["photo-worker.js: pageProjection + cropPhotoPageData identity mapping", () => {
+            const {pageProjection, cropPhotoPageData} = window.ScriptorPhotoMath;
+            const proj = pageProjection([{x: 0, y: 0}, {x: 100, y: 0}, {x: 100, y: 100}, {x: 0, y: 100}]);
+            assertClose(proj.g, 0, 1e-6, "g should be 0");
+            assertClose(proj.h, 0, 1e-6, "h should be 0");
+            const src = new Uint8ClampedArray(4 * 4 * 4);
+            for (let i = 0; i < src.length; i += 4) {
+                src[i] = 10; src[i + 1] = 20; src[i + 2] = 30; src[i + 3] = 255;
+            }
+            const cropped = cropPhotoPageData(src, 4, 4, [{x: 0, y: 0}, {x: 4, y: 0}, {x: 4, y: 4}, {x: 0, y: 4}], 4, 4);
+            assert(cropped.length === src.length, "unexpected output size");
+            assert(cropped[0] === 10 && cropped[1] === 20 && cropped[2] === 30 && cropped[3] === 255, "pixel mismatch");
+        }],
+        ["photo-worker.js: rulingWarp + mapRuling preserves straight lines", () => {
+            const {rulingWarp, mapRuling} = window.ScriptorPhotoMath;
+            const lines = [0.2, 0.5, 0.8].map(pos => ({
+                position: pos,
+                curve: Array(19).fill(pos)
+            }));
+            const warp = rulingWarp(lines);
+            assertClose(mapRuling(warp, 0.5, 0.5), 0.5, 1e-3, "identity warp midpoint");
+            assertClose(mapRuling(null, 0.3, 0.7), 0.7, 1e-9, "null warp returns along");
+        }],
+        ["photo-worker.js: projectInkData renders non-empty region", () => {
+            const {projectInkData} = window.ScriptorPhotoMath;
+            const ink = new Uint8ClampedArray(10 * 10 * 4);
+            for (let i = 3; i < ink.length; i += 4) ink[i] = 200;
+            const out = projectInkData(
+                ink, 10, 10,
+                [{x: 0, y: 0}, {x: 20, y: 0}, {x: 20, y: 20}, {x: 0, y: 20}],
+                {left: 0, right: 100, top: 10, bottom: 90, horizontalWarp: null, verticalWarp: null},
+                {width: 100, height: 100, ascent: 10, descent: 10, color: "#123456", textX: 0, textY: 0, textHeight: 1},
+                20, 20
+            );
+            assert(out && out.width === 20 && out.height === 20, "projected dimensions mismatch");
+            assert(out.pixels[0] === 0x12 && out.pixels[1] === 0x34 && out.pixels[2] === 0x56 && out.pixels[3] > 0, "projected color mismatch");
+        }],
+        ["profiles.js: sampleUnits & unpackLibrary validation (including multi-active same language)", () => {
+            const units = sampleUnits("Привет, мир!");
+            assert(units.includes("П") && units.includes("!"), "missing expected units");
+            let rejected = false;
+            try { unpackLibrary({profiles: []}); } catch { rejected = true; }
+            assert(rejected, "empty library must throw");
+
+            const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+            const lib = unpackLibrary({
+                profiles: [
+                    {id: "ru-1", name: "Sample 1", language: "ru", sample: [["А", pixel, 0]]},
+                    {id: "ru-2", name: "Sample 2", language: "ru", sample: [["А", pixel, 0]]}
+                ],
+                selected: "ru-1",
+                active: ["ru-1", "ru-2"]
+            });
+            assert(lib.active.length === 2 && lib.active.includes("ru-1") && lib.active.includes("ru-2"),
+                "multi-active profiles for same language should be preserved");
+        }],
+        ["photo-worker.js: estimatePhotoOptics + physical projectInkData with baseData", () => {
+            const {estimatePhotoOptics, projectInkData} = window.ScriptorPhotoMath;
+            const w = 40, h = 40;
+            const smoothPaper = new Uint8ClampedArray(w * h * 4);
+            const noisyPaper = new Uint8ClampedArray(w * h * 4);
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const idx = (y * w + x) * 4;
+                    smoothPaper[idx] = 220; smoothPaper[idx + 1] = 215; smoothPaper[idx + 2] = 200; smoothPaper[idx + 3] = 255;
+                    const delta = ((x + y) % 2 === 0 ? 10 : -10);
+                    noisyPaper[idx] = 220 + delta; noisyPaper[idx + 1] = 215 + delta; noisyPaper[idx + 2] = 200 + delta; noisyPaper[idx + 3] = 255;
+                }
+            }
+            const smoothOptics = estimatePhotoOptics(smoothPaper, w, h);
+            const noisyOptics = estimatePhotoOptics(noisyPaper, w, h);
+            assert(noisyOptics.noiseStd > smoothOptics.noiseStd, "noisy paper should yield higher noiseStd");
+
+            const ink = new Uint8ClampedArray(40 * 40 * 4);
+            for (let i = 3; i < ink.length; i += 4) ink[i] = 255;
+            const outBright = projectInkData(
+                ink, 40, 40,
+                [{x: 0, y: 0}, {x: w, y: 0}, {x: w, y: h}, {x: 0, y: h}],
+                {left: 0, right: 100, top: 10, bottom: 90, horizontalWarp: null, verticalWarp: null},
+                {width: 100, height: 100, ascent: 10, descent: 10, color: "#1d3575", opacity: 0.9, textX: 0, textY: 0, textHeight: 1},
+                w, h, smoothPaper
+            );
+            assert(outBright && outBright.blended === true, "blended mode should be active");
+            const mid = (20 * w + 20) * 4;
+            assert(outBright.pixels[mid + 3] === 255, "covered pixel should be opaque blended");
+            assert(outBright.pixels[mid] < 220 && outBright.pixels[mid + 2] > outBright.pixels[mid],
+                "blue ink over warm paper should darken red more than blue");
+            assert(outBright.pixels[mid + 2] / Math.max(1, outBright.pixels[mid]) < 4.0,
+                "blue ink should not hyper-saturate into neon");
+
+            // Translucent stroke ends should stay noticeably lighter than full alpha strokes
+            const lightInk = new Uint8ClampedArray(40 * 40 * 4);
+            for (let i = 3; i < lightInk.length; i += 4) lightInk[i] = 76; // ~0.3 alpha
+            const outLight = projectInkData(
+                lightInk, 40, 40,
+                [{x: 0, y: 0}, {x: w, y: 0}, {x: w, y: h}, {x: 0, y: h}],
+                {left: 0, right: 100, top: 10, bottom: 90, horizontalWarp: null, verticalWarp: null},
+                {width: 100, height: 100, ascent: 10, descent: 10, color: "#1d3575", opacity: 0.9, textX: 0, textY: 0, textHeight: 1},
+                w, h, smoothPaper
+            );
+            assert(outLight.pixels[mid + 1] > outBright.pixels[mid + 1] + 40,
+                "translucent stroke ends should stay proportionally lighter");
+
+            // Supersampling path (ink much larger than target quad)
+            const bigInk = new Uint8ClampedArray(80 * 80 * 4);
+            for (let i = 3; i < bigInk.length; i += 4) bigInk[i] = 200;
+            const outDown = projectInkData(
+                bigInk, 80, 80,
+                [{x: 0, y: 0}, {x: 20, y: 0}, {x: 20, y: 20}, {x: 0, y: 20}],
+                {left: 0, right: 100, top: 10, bottom: 90, horizontalWarp: null, verticalWarp: null},
+                {width: 100, height: 100, ascent: 10, descent: 10, color: "#1d3575", opacity: 0.9, textX: 0, textY: 0, textHeight: 1},
+                20, 20
+            );
+            assert(outDown && outDown.width === 20 && outDown.pixels[(10 * 20 + 10) * 4 + 3] > 0,
+                "supersampled projection should render cleanly");
+        }],
+        ["i18n.js: placeholder formatting", () => {
+            const formatted = t("Листов: {count}", {count: 4});
+            assert(formatted.includes("4"), "placeholder value missing");
+            assert(!formatted.includes("{count}"), "unreplaced placeholder");
+        }]
+    ];
+
+    const list = document.getElementById("results");
+    let passed = 0;
+    for (const [name, fn] of tests) {
+        const li = document.createElement("li");
+        try {
+            fn();
+            li.className = "pass";
+            li.textContent = "PASS: " + name;
+            passed++;
+        } catch (error) {
+            li.className = "fail";
+            li.textContent = "FAIL: " + name + " — " + error.message;
+        }
+        list.append(li);
+    }
+    document.getElementById("summary").textContent = `${passed} / ${tests.length} passed`;
+}
+
+run();
+</script>
+</body>
+</html>
