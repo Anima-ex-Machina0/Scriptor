@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_unavailable">Для открытия ссылки нужен браузер.</string>
+    <string name="print_unavailable">Печать Android недоступна.</string>
+</resources>
