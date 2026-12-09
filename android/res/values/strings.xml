@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_unavailable">An internet browser is needed to open this link.</string>
+    <string name="print_unavailable">Android printing is unavailable.</string>
+</resources>
