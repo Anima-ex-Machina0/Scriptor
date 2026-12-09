@@ -1,10 +1,10 @@
 # Scriptor
 
-Локальный редактор рукописных тетрадных листов для Windows. Разработчик — Cyber Gamepire.
+Локальный редактор рукописных тетрадных листов для Windows и Android. Разработчик — Anima ex Machina.
 
 ## Установка
 
-Скачайте `Scriptor-Setup.exe` на странице [Releases](https://github.com/CyberLifepire/Scriptor/releases) и запустите его. Мастер предложит обычную или портативную установку.
+Скачайте установщик `.exe` для Windows или `.apk` для Android на странице [актуального выпуска](https://github.com/Anima-ex-Machina0/Scriptor/releases/latest). Установщик Windows предлагает обычную или портативную установку.
 
 В Scriptor можно оформлять текст своим почерком, готовить тетрадные листы к печати и накладывать текст на фотографии.
 
