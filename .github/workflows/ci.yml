@@ -30,6 +30,7 @@ jobs:
           if (!$edge) { throw 'Microsoft Edge not found on runner.' }
           python -c @"
           import http.server, subprocess, threading, functools, re, tempfile, sys
+          sys.stdout.reconfigure(encoding='utf-8', errors='replace')
           handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory='.')
           httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
           port = httpd.server_port
@@ -40,9 +41,9 @@ jobs:
                       r'$edge', '--headless=new', '--no-sandbox', '--disable-gpu',
                       f'--user-data-dir={profile}', '--virtual-time-budget=5000', '--dump-dom',
                       f'http://127.0.0.1:{port}/tests/js-tests.html'
-                  ], capture_output=True, text=True, timeout=30)
-                  m = re.search(r'<p id="summary">(\d+)\s*/\s*(\d+)\s+passed</p>', res.stdout)
-                  print(res.stdout)
+                  ], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
+                  m = re.search(r'<p id="summary">(\d+)\s*/\s*(\d+)\s+passed</p>', res.stdout or '')
+                  print(m.group(0) if m else (res.stdout or res.stderr))
                   if not m or int(m.group(1)) != int(m.group(2)) or int(m.group(2)) == 0:
                       sys.exit(1)
               finally:
@@ -64,19 +65,43 @@ jobs:
         shell: pwsh
         run: pwsh -File build-installer.ps1
 
-      - name: Set up Java 17 and Android SDK
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android API 35 and Build Tools 35.0.0
         shell: pwsh
         run: |
-          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-35" "build-tools;35.0.0"
+          $sdkRoot = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, 'C:\Android\android-sdk') |
+            Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } |
+            Select-Object -First 1
+          if (!$sdkRoot) { throw 'Android SDK directory not found on runner.' }
+          "ANDROID_HOME=$sdkRoot" | Add-Content -LiteralPath $env:GITHUB_ENV
+          "ANDROID_SDK_ROOT=$sdkRoot" | Add-Content -LiteralPath $env:GITHUB_ENV
+          $androidJar = Join-Path $sdkRoot 'platforms\android-35\android.jar'
+          $aapt2 = Join-Path $sdkRoot 'build-tools\35.0.0\aapt2.exe'
+          if (!(Test-Path -LiteralPath $androidJar -PathType Leaf) -or !(Test-Path -LiteralPath $aapt2 -PathType Leaf)) {
+            $cmdlineRoot = Join-Path $sdkRoot 'cmdline-tools'
+            $sdkManager = Join-Path $cmdlineRoot 'latest\bin\sdkmanager.bat'
+            if (!(Test-Path -LiteralPath $sdkManager -PathType Leaf) -and (Test-Path -LiteralPath $cmdlineRoot -PathType Container)) {
+              $sdkManager = Get-ChildItem -LiteralPath $cmdlineRoot -Directory |
+                Sort-Object Name -Descending |
+                ForEach-Object { Join-Path $_.FullName 'bin\sdkmanager.bat' } |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+                Select-Object -First 1
+            }
+            if (!$sdkManager -or !(Test-Path -LiteralPath $sdkManager -PathType Leaf)) {
+              throw "sdkmanager.bat not found under $cmdlineRoot"
+            }
+            1..30 | ForEach-Object { 'y' } | & $sdkManager "--sdk_root=$sdkRoot" --licenses | Out-Null
+            1..30 | ForEach-Object { 'y' } | & $sdkManager "--sdk_root=$sdkRoot" 'platforms;android-35' 'build-tools;35.0.0'
+            if ($LASTEXITCODE -ne 0) { throw "sdkmanager failed with exit code $LASTEXITCODE." }
+          }
+          if (!(Test-Path -LiteralPath $androidJar -PathType Leaf) -or !(Test-Path -LiteralPath $aapt2 -PathType Leaf)) {
+            throw 'Android API 35 or Build Tools 35.0.0 missing after installation.'
+          }
 
       - name: Build Android APK
         shell: pwsh
@@ -84,7 +109,21 @@ jobs:
 
       - name: Generate SHA256SUMS.txt
         shell: pwsh
-        run: pwsh -File build-all.ps1 -IncludeAndroid -SkipTests
+        run: |
+          $version = (Get-Content -LiteralPath 'version.json' -Raw | ConvertFrom-Json).version
+          $files = @(
+            "Scriptor-Setup-$version.exe",
+            "Scriptor-$version-Windows-x64.zip",
+            "Scriptor-$version-Windows-x86.zip",
+            "Scriptor-Android-$version.apk"
+          )
+          $lines = foreach ($f in $files) {
+            $p = Join-Path 'dist' $f
+            if (Test-Path -LiteralPath $p -PathType Leaf) {
+              "$((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant())  $f"
+            }
+          }
+          $lines | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding utf8NoBOM
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
